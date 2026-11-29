@@ -1900,3 +1900,26 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none 
 @keyframes bubPop { from { transform: scale(0); } } @keyframes bubFloat { 50% { transform: translateY(-2px); } }
 .lv-smoke { text-anchor: middle; opacity: .85; animation: smoke 2.6s ease-out infinite; }
 .lv-protest { text-anchor: middle; animation: tsBlink 1s steps(2) infinite; }
+/* 손패 */
+#hand-bar { position: absolute; right: 12px; bottom: 44px; z-index: 12; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; pointer-events: none; }
+.hb-lbl { pointer-events: none; font: 12px 'Black Han Sans', sans-serif; color: #ffd86b; text-shadow: 0 2px 4px #000; text-align: right; } .hb-lbl small { display: block; font: 10px 'Noto Sans KR', sans-serif; color: #d9cfb8; }
+.hb-cards { display: flex; align-items: flex-end; padding: 0 8px 4px; }
+.hb-card { pointer-events: all; position: relative; width: 84px; height: 118px; margin-left: -16px; border-radius: 10px; padding: 6px 5px; cursor: grab; touch-action: none; user-select: none;
+  background: linear-gradient(180deg, #fff6dc 0 46%, #fbf0d4 46%); border: 3px solid #1a1206; color: #2a1a04; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 1px;
+  transform: rotate(var(--r)) translateY(calc(abs(var(--r)) * 0.6)); transform-origin: 50% 140%; box-shadow: 0 6px 14px rgba(0,0,0,.5); transition: transform .15s; animation: dealIn .4s both; animation-delay: calc(var(--i) * 60ms); }
+.hb-card.t-enemy { background: linear-gradient(180deg, #ffd9d2 0 46%, #fbefe9 46%); border-color: #5a1410; }
+.hb-card.t-country { background: linear-gradient(180deg, #d9ebff 0 46%, #eef5ff 46%); }
+.hb-card:hover { transform: translateY(-22px) scale(1.12); z-index: 3; }
+.hb-ic { font-size: 30px; line-height: 1.15; } .hb-card b { font: 13px 'Jua', sans-serif; line-height: 1.1; } .hb-card small { font-size: 8.5px; line-height: 1.2; color: #5a4a2a; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.hb-card em { font-style: normal; font-size: 8.5px; color: #8a6a2a; margin-top: auto; }
+/* 군단 체력 */
+.geo .abar-bg { fill: rgba(0,0,0,.7); } .geo .abar-org { fill: #7fb2ff; } .geo .aclash { font-size: 11px; text-anchor: middle; animation: tsBlink .6s steps(2) infinite; }
+@media (max-width: 700px) { #hand-bar { right: 6px; bottom: 196px; } .hb-card { width: 64px; height: 92px; margin-left: -18px; } .hb-card small { display: none; } .hb-ic { font-size: 24px; } }
+body.dragging #hand-bar, body.dragging #cmd-tray { opacity: .15; pointer-events: none !important; }
+body.dragging #hand-bar *, body.dragging #cmd-tray * { pointer-events: none !important; }
+.hb-toggle { display: none; }
+@media (max-width: 700px) {
+  .hb-toggle { display: block; pointer-events: all; background: linear-gradient(180deg, #f3d791, #b88f35); color: #241603; border: 2px solid #1a1206; border-radius: 10px; padding: 6px 10px; font: 13px 'Black Han Sans', sans-serif; }
+  #hand-bar:not(.open) .hb-cards, #hand-bar:not(.open) .hb-lbl { display: none; }
+  #hand-bar.open .hb-cards { background: rgba(10,16,26,.7); border-radius: 12px; padding: 6px 10px 4px 24px; }
+}
