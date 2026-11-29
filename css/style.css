@@ -1892,3 +1892,11 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none 
 .geo .drag-over { stroke: #ffd86b !important; stroke-width: calc(var(--u) * 2.5px) !important; filter: brightness(1.35) drop-shadow(0 0 4px #ffd86b); }
 @media (max-width: 700px) { #cmd-tray { left: 8px; right: 8px; transform: none; max-width: none; bottom: 122px; } body:has(#cmd-tray) #toast { bottom: 196px !important; } }
 #toast { pointer-events: none; } #toast.show, #toast > * { pointer-events: none; } body:has(#cmd-tray) #toast { bottom: 128px; }
+/* 살아 움직이는 세계 */
+.geo .bubble { pointer-events: all; cursor: pointer; animation: bubPop .4s cubic-bezier(.2,1.6,.4,1) both, bubFloat 2.4s ease-in-out .4s infinite; transform-box: fill-box; transform-origin: 50% 100%; }
+.geo .bubble rect, .geo .bubble path { fill: #fff8e0; stroke: #2a1a04; stroke-width: 1px; }
+.geo .bubble.red rect, .geo .bubble.red path { fill: #ffe1dc; stroke: #b0261a; }
+.geo .bubble text { font-size: 7px; font-weight: 900; text-anchor: middle; fill: #2a1a04; pointer-events: none; }
+@keyframes bubPop { from { transform: scale(0); } } @keyframes bubFloat { 50% { transform: translateY(-2px); } }
+.lv-smoke { text-anchor: middle; opacity: .85; animation: smoke 2.6s ease-out infinite; }
+.lv-protest { text-anchor: middle; animation: tsBlink 1s steps(2) infinite; }
