@@ -36,7 +36,7 @@ function handState(s) { if (!s.hand) s.hand = []; return s.hand; }
 function drawCards(s, n = 5) {
   const H = handState(s); const ids = Object.keys(CARDS);
   while (H.length < n) {
-    const w = ids.map(id => Math.max(0, CARDS[id].w(s) || 0)); const tot = w.reduce((a, b) => a + b, 0); if (!tot) break;
+    const w = ids.map(id => H.filter(x => x === id).length >= 2 ? 0 : Math.max(0, CARDS[id].w(s) || 0) / (1 + H.filter(x => x === id).length * 2)); const tot = w.reduce((a, b) => a + b, 0); if (!tot) break;
     let r = Math.random() * tot, i = 0; for (; i < ids.length - 1; i++) if ((r -= w[i]) <= 0) break;
     H.push(ids[i]);
   }

@@ -1930,6 +1930,11 @@ body.dragging #hand-bar *, body.dragging #cmd-tray * { pointer-events: none !imp
   #hand-bar:not(.open) .hb-cards, #hand-bar:not(.open) .hb-lbl { display: none; }
   #hand-bar.open .hb-cards { background: rgba(10,16,26,.7); border-radius: 12px; padding: 6px 10px 4px 24px; }
 }
+/* 하나의 나라처럼 */
+.geo .land.ours { stroke: var(--kr-fill); stroke-width: 0.25; }
+.geo .land.grand-u { stroke: #7a1420; stroke-width: 0.25; }
+.geo .empire-lbl { font: 900 calc(var(--u) * 30px) 'Black Han Sans', 'Noto Sans KR', sans-serif; letter-spacing: .2em; text-anchor: middle; dominant-baseline: middle; fill: rgba(255,240,200,.9); paint-order: stroke; stroke: rgba(10,30,80,.85); stroke-width: calc(var(--u) * 4px); pointer-events: none; }
+#hdr-share { display: block; font-size: 11px; color: #ffd86b; }
 
 </style>
 <!-- 시작 화면 -->
@@ -15574,7 +15579,7 @@ function handState(s) { if (!s.hand) s.hand = []; return s.hand; }
 function drawCards(s, n = 5) {
   const H = handState(s); const ids = Object.keys(CARDS);
   while (H.length < n) {
-    const w = ids.map(id => Math.max(0, CARDS[id].w(s) || 0)); const tot = w.reduce((a, b) => a + b, 0); if (!tot) break;
+    const w = ids.map(id => H.filter(x => x === id).length >= 2 ? 0 : Math.max(0, CARDS[id].w(s) || 0) / (1 + H.filter(x => x === id).length * 2)); const tot = w.reduce((a, b) => a + b, 0); if (!tot) break;
     let r = Math.random() * tot, i = 0; for (; i < ids.length - 1; i++) if ((r -= w[i]) <= 0) break;
     H.push(ids[i]);
   }
@@ -15644,6 +15649,152 @@ if (typeof warOverlay === 'function') {
       h = h.replace(`data-army="${a.id}">`, `data-army="${a.id}">${bar}`);
     }
     return h;
+  };
+}
+
+</script>
+<script>
+/* js/empire.js */
+/* =========================================================
+ *  커지는 대한민국 · 뭉치는 세계
+ *  1) 국호: 먹은 땅이 늘면 국호가 바뀜(직접 고름) — 대한민국 → 대한연방 → 대한제국 → 세계연방 …
+ *     편입한 나라는 지도에서 따로 표시되지 않고 하나의 나라로, 큰 이름표 하나
+ *  2) 세계 인구·경제의 절반 이상을 먹으면, 남은 나라들이 '반한 대동맹'으로 뭉침
+ *     → 3분의 2를 넘으면 아예 하나의 나라(통합 저항국)로 합쳐져 대립
+ *     대동맹 회원국 하나와 싸우면 모두가 참전, 통합국은 단일 국가로 지도에 표시
+ * ========================================================= */
+const TITLES = [
+  { need: 0, names: ['대한민국'] },
+  { need: 0.08, names: ['대한연방', '동아시아 연방', '대한공화국연합'] },
+  { need: 0.22, names: ['대한제국', '대한 대제국', '팍스 코리아나'] },
+  { need: 0.45, names: ['세계연방 대한', '지구 대한제국', '대한 세계국'] },
+];
+// 세계 비중: 우리 땅(본국+편입+직할 점령지)의 경제 규모 합 / 전체
+function worldShare(s) {
+  let mine = 0, all = 0;
+  for (const k of allCountryKeys()) { const c = cinfo(k); if (!c || c.isBloc) continue; all += c.eco || 0; if (isOurs(s, k)) mine += c.eco || 0; }
+  if (!allCountryKeys().includes('kr')) { const e = cinfo('kr')?.eco || 40; mine += e; all += e; }
+  return clamp(mine / Math.max(1, all), 0, 1);
+}
+const isOurs = (s, k) => k === 'kr' || !!(s.annexed?.[k] || (s.terr?.[k] && !(typeof RULES !== 'undefined' && RULES[s.terr[k].rule]?.puppet)));
+const nationName = s => s?.nation?.name || '대한민국';
+function titleTier(s) { const sh = worldShare(s); let t = 0; TITLES.forEach((x, i) => { if (sh >= x.need) t = i; }); return t; }
+
+// 국호 바꾸기 제안(단계가 오를 때 한 번)
+HOOKS.postTurn.push(s => {
+  s.nation = s.nation || { name: '대한민국', tier: 0 };
+  const t = titleTier(s);
+  if (t > (s.nation.offered ?? 0)) { s.nation.offered = t; s.nation.pendingTitle = t; addLog(s, 'good', `👑 영토가 넓어져 새 국호를 정할 수 있습니다 (${Math.round(worldShare(s) * 100)}% 세계 지배)`); }
+});
+
+/* ---------------- 뭉치는 세계 ---------------- */
+function alliance(s) { return s.grand || null; }
+const grandMember = (s, k) => !!s.grand?.members?.includes(k);
+HOOKS.postTurn.push(s => {
+  const sh = worldShare(s);
+  const rest = allCountryKeys().filter(k => { const c = cinfo(k); return c && !c.isBloc && k !== 'kr' && !isOurs(s, k) && !s.world?.owner?.[k] && !(s.league?.members?.includes(k) && (s.league.legit || 0) >= 40) && !dip(s, k).alliance && !(s.heg?.sphere?.[k] != null); });
+  if (!s.grand && sh >= 0.5) {
+    s.grand = { name: '반한 대동맹', members: rest, formed: s.turn, unified: false, leader: rest.slice().sort((a, b) => (cinfo(b).mil + cinfo(b).eco) - (cinfo(a).mil + cinfo(a).eco))[0] };
+    for (const k of rest) { relBump(s, k, -20, -12); dip(s, k).fta = false; }
+    if (s.world) s.world.tension = 100;
+    if (typeof addThreat === 'function') addThreat(s, 20, '반한 대동맹 결성');
+    s.grandNews = 'formed';
+    addLog(s, 'bad', `⚔️ 세계의 절반이 대한민국 손에 들어가자, 남은 ${rest.length}개국이 '반한 대동맹'을 맺었습니다. 맹주: ${cname(s.grand.leader)}`);
+  }
+  if (s.grand) {
+    s.grand.members = s.grand.members.filter(k => !isOurs(s, k) && !s.world?.owner?.[k] && cinfo(k));
+    // 새로 겁먹은 나라 합류
+    for (const k of rest) if (!s.grand.members.includes(k) && Math.random() < 0.3) s.grand.members.push(k);
+    if (!s.grand.unified && sh >= 0.67 && s.grand.members.length >= 3) {
+      s.grand.unified = true; s.grand.name = '통합 저항국'; s.grandNews = 'unified';
+      addLog(s, 'bad', `🌐 남은 ${s.grand.members.length}개국이 하나의 나라 '통합 저항국'으로 합쳤습니다. 이제 세계는 둘로 나뉘었습니다.`);
+    }
+    if (!s.grand.members.length) { addLog(s, 'good', `🏁 ${s.grand.name}이(가) 소멸했습니다.`); s.grand = null; }
+  }
+});
+// 대동맹 회원국과 싸우면 회원 전체(강한 순 최대 8)가 참전
+{
+  const _wa = warAllies;
+  warAllies = function (s, k, side, aggressor) {
+    const r = _wa(s, k, side, aggressor);
+    if (side === 'them' && grandMember(s, k)) { const extra = s.grand.members.filter(x => x !== k && !r.includes(x)).sort((a, b) => cinfo(b).mil - cinfo(a).mil).slice(0, 8); return [...r, ...extra]; }
+    return r;
+  };
+}
+// 대동맹 회원국은 반드시 반한 연합 판단
+if (typeof judge === 'function') { const _j2 = judge; judge = function (s, k) { if (grandMember(s, k)) return { ..._j2(s, k), stance: 'coalition', why: `${s.grand.name} 회원국` }; return _j2(s, k); }; }
+
+/* ---------------- 지도 표시 ---------------- */
+const GRAND_COLOR = '#7a1420';
+if (typeof landFill === 'function') {
+  const _lf = landFill;
+  landFill = function (k) {
+    if (S && k !== 'kr' && isOurs(S, k)) return 'var(--kr-fill)';
+    if (S?.grand && grandMember(S, k) && (mapMode === 'rel' || mapMode === 'stance')) return S.grand.unified ? GRAND_COLOR : `color-mix(in srgb, ${GRAND_COLOR} 55%, ${_lf(k)})`;
+    return _lf(k);
+  };
+}
+if (typeof updateMap === 'function') {
+  const _um = updateMap;
+  updateMap = function (...a) {
+    const r = _um.apply(this, a); if (!S || !mapBuilt) return r;
+    const nm = nationName(S);
+    for (const t of mapBuilt.lbl) {
+      const k = t.dataset.k;
+      const ours = k !== 'kr' && isOurs(S, k);
+      t.style.display = ours || (S.grand?.unified && grandMember(S, k) && k !== S.grand.leader) ? 'none' : '';
+      if (k === 'kr') { t.textContent = nm; t.style.display = allCountryKeys().filter(x => x !== 'kr' && isOurs(S, x)).length >= 3 ? 'none' : ''; }
+      if (S.grand?.unified && k === S.grand.leader) t.textContent = `🌐 ${S.grand.name}`;
+    }
+    // 편입한 나라 사이 국경선은 흐리게(하나의 나라처럼)
+    for (const el of mapBuilt.land) { const k = el.dataset.c; const ours = isOurs(S, k), gu = S.grand?.unified && grandMember(S, k); el.classList.toggle('ours', ours); el.classList.toggle('grand-u', !!gu); }
+    // 큰 국호 이름표: 우리 땅 중 가장 큰 나라 위에
+    const svg = mapBuilt.svg; let big = svg.querySelector('.empire-lbl');
+    const owned = allCountryKeys().filter(k => k !== 'kr' && isOurs(S, k) && MAP_DATA.countries?.[k]);
+    if (owned.length >= 3) {
+      const k = owned.sort((a, b) => (MAP_DATA.countries[b].a || 0) - (MAP_DATA.countries[a].a || 0))[0], c = MAP_DATA.countries[k].c;
+      if (!big) { big = document.createElementNS('http://www.w3.org/2000/svg', 'text'); big.setAttribute('class', 'empire-lbl'); svg.querySelector('.g-lbl')?.appendChild(big); }
+      big.setAttribute('x', c[0]); big.setAttribute('y', c[1]); big.textContent = nm;
+    } else big?.remove();
+    return r;
+  };
+}
+// 상단 정부 이름
+if (typeof renderHeader === 'function') {
+  const _rh = renderHeader;
+  renderHeader = function () { _rh(); if (!S) return; const nm = nationName(S); if (nm !== '대한민국') { const el = $('hdr-term'); el.textContent = el.textContent.replace('제', `${nm} 제`); } const sh = worldShare(S); if (sh > 0.05) { let b = $('hdr-share'); if (!b) { b = document.createElement('span'); b.id = 'hdr-share'; $('hdr-term').after(b); } b.textContent = `🌍 세계 ${Math.round(sh * 100)}%${S.grand ? ` · ⚔️ ${S.grand.name} ${S.grand.members.length}개국` : ''}`; } };
+}
+
+/* ---------------- 국호 고르기 · 대동맹 알림 카드 ---------------- */
+function openTitleCard() {
+  const t = S.nation?.pendingTitle; if (t == null) return; S.nation.pendingTitle = null;
+  const names = TITLES[t].names;
+  openModal(`<div class="event"><div class="ev-banner ev-good"><span class="ev-art">👑</span><span class="ev-kind">국호 제정</span></div>
+    <h2>나라의 이름을 새로 정하십시오</h2><p class="lead">우리 영토가 세계의 ${Math.round(worldShare(S) * 100)}%에 이르렀습니다. 더 이상 '대한민국'만으로는 이 나라를 다 담을 수 없습니다.</p>
+    <div class="ev-opts">${names.map(n => `<button class="ev-opt" data-nm="${esc(n)}"><span class="ev-lbl">👑 ${esc(n)}</span></button>`).join('')}
+    <div class="lg-row"><input id="nm-own" maxlength="12" placeholder="직접 짓기"><button class="btn primary sm" id="nm-go">선포</button></div>
+    <button class="ev-opt" data-nm="${esc(nationName(S))}"><span class="ev-lbl">지금 이름(${esc(nationName(S))}) 유지</span></button></div></div>`, { closable: false });
+  const set = n => { S.nation.name = n.trim() || S.nation.name; addLog(S, 'good', `👑 국호를 '${S.nation.name}'(으)로 선포했습니다.`); stampFx?.('선포', S.nation.name, 'red'); saveGame(S); closeModal(); renderAll(); updateMap(); };
+  document.querySelectorAll('[data-nm]').forEach(b => b.onclick = () => set(b.dataset.nm));
+  $('nm-go').onclick = () => set($('nm-own').value);
+}
+function openGrandCard() {
+  const kind = S.grandNews; S.grandNews = null; if (!S.grand) return;
+  const G = S.grand, top = G.members.slice().sort((a, b) => cinfo(b).mil - cinfo(a).mil).slice(0, 10);
+  openModal(`<div class="event extreme"><div class="ev-banner ev-extreme"><span class="ev-art">${kind === 'unified' ? '🌐' : '⚔️'}</span><span class="ev-kind">🚨 세계가 뭉쳤습니다</span></div>
+    <h2>${kind === 'unified' ? '남은 세계가 하나의 나라가 되었습니다' : '반한 대동맹 결성'}</h2>
+    <p class="lead">${kind === 'unified' ? `${G.members.length}개국이 국경을 지우고 '${esc(G.name)}'으로 합쳤습니다. 이제 세계는 ${esc(nationName(S))}과 ${esc(G.name)}, 둘뿐입니다.` : `맹주 ${esc(cname(G.leader))}를 중심으로 ${G.members.length}개국이 군사동맹을 맺었습니다. 회원국 하나와 싸우면 동맹 전체가 참전합니다.`}</p>
+    <div class="lg-flags" style="font-size:26px">${top.map(cflag).join('')}${G.members.length > 10 ? ` +${G.members.length - 10}` : ''}</div>
+    <div class="modal-actions"><button class="btn primary" onclick="closeModal()">맞서 싸운다</button></div></div>`);
+}
+if (typeof afterQuarter === 'function') {
+  const _aq4 = afterQuarter;
+  afterQuarter = function (...a) {
+    const r = _aq4.apply(this, a);
+    if (S?.grandNews) eventQueue.push(() => openGrandCard());
+    if (S?.nation?.pendingTitle != null) eventQueue.push(() => openTitleCard());
+    if ((S?.grandNews || S?.nation?.pendingTitle != null) && $('modal').classList.contains('hidden')) nextEvent();
+    return r;
   };
 }
 
