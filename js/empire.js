@@ -126,7 +126,7 @@ function openGrandCard() {
   const G = S.grand, top = G.members.slice().sort((a, b) => cinfo(b).mil - cinfo(a).mil).slice(0, 10);
   openModal(`<div class="event extreme"><div class="ev-banner ev-extreme"><span class="ev-art">${kind === 'unified' ? '🌐' : '⚔️'}</span><span class="ev-kind">🚨 세계가 뭉쳤습니다</span></div>
     <h2>${kind === 'unified' ? '남은 세계가 하나의 나라가 되었습니다' : '반한 대동맹 결성'}</h2>
-    <p class="lead">${kind === 'unified' ? `${G.members.length}개국이 국경을 지우고 '${esc(G.name)}'으로 합쳤습니다. 이제 세계는 ${esc(nationName(S))}과 ${esc(G.name)}, 둘뿐입니다.` : `맹주 ${esc(cname(G.leader))}를 중심으로 ${G.members.length}개국이 군사동맹을 맺었습니다. 회원국 하나와 싸우면 동맹 전체가 참전합니다.`}</p>
+    <p class="lead">${kind === 'unified' ? `${G.members.length}개국이 국경을 지우고 '${esc(G.name)}'으로 합쳤습니다. 이제 세계는 ${esc(nationName(S))}과 ${esc(G.name)}, 둘뿐입니다. <b>맹주 ${esc(cname(G.leader))}를 꺾으면 ${esc(G.name)} 전체가 무너집니다 — 최종 결전.</b>` : `맹주 ${esc(cname(G.leader))}를 중심으로 ${G.members.length}개국이 군사동맹을 맺었습니다. 회원국 하나와 싸우면 동맹 전체가 참전합니다.`}</p>
     <div class="lg-flags" style="font-size:26px">${top.map(cflag).join('')}${G.members.length > 10 ? ` +${G.members.length - 10}` : ''}</div>
     <div class="modal-actions"><button class="btn primary" onclick="closeModal()">맞서 싸운다</button></div></div>`);
 }
@@ -139,4 +139,73 @@ if (typeof afterQuarter === 'function') {
     if ((S?.grandNews || S?.nation?.pendingTitle != null) && $('modal').classList.contains('hidden')) nextEvent();
     return r;
   };
+}
+
+/* ---------------- 최종 결전: 통합 저항국의 맹주를 꺾으면 남은 세계 전체가 무너짐 ---------------- */
+// 통합 저항국 회원과 싸우면 맹주는 반드시 참전
+{
+  const _wa2 = warAllies;
+  warAllies = function (s, k, side, aggressor) {
+    const r = _wa2(s, k, side, aggressor);
+    if (side === 'them' && s.grand?.unified && grandMember(s, k) && k !== s.grand.leader && !r.includes(s.grand.leader)) r.push(s.grand.leader);
+    return r;
+  };
+}
+const isFinalWar = (s, w) => !!(w && s.grand?.unified && (w.k === s.grand.leader || w.enemyAllies?.includes(s.grand.leader)));
+function finalVictory(s) {
+  const G = s.grand; if (!G) return;
+  const fallen = G.members.filter(k => cinfo(k) && !isOurs(s, k) && !s.world?.owner?.[k]);
+  for (const k of fallen) {
+    s.annexed[k] = true; if (s.dip?.[k]) s.dip[k].sanction = false;
+    if (typeof createTerritory === 'function' && !s.terr?.[k]) createTerritory(s, k, 'direct', false);
+    s.occupied = s.occupied || {}; s.occupied[k] = s.turn; s.rel[k] = 50;
+  }
+  // 대동맹 밖에 있던 동맹·우호국은 스스로 합류
+  const joined = typeof worldRivals === 'function' ? worldRivals(s) : [];
+  for (const k of joined) { s.annexed[k] = true; if (typeof createTerritory === 'function' && !s.terr?.[k]) createTerritory(s, k, 'autonomy', true); s.rel[k] = 90; }
+  s.stats.debt += 15; s.approval = clamp(s.approval + 20, 0, 100); s.scoreBonus = (s.scoreBonus || 0) + 30;
+  s.finalNews = { leader: G.leader, n: fallen.length, joined: joined.length, name: G.name };
+  addLog(s, 'good', `🏁 최종 결전 승리! ${G.name}의 맹주 ${cname(G.leader)}이(가) 항복하며 ${fallen.length}개국이 한꺼번에 무너졌습니다.${joined.length ? ` 남은 ${joined.length}개국도 스스로 합류했습니다.` : ''}`);
+  s.grand = null;
+}
+{
+  const _ew = endWar;
+  endWar = function (s, outcome) {
+    const w = s.war;
+    if (outcome === 'victory' && isFinalWar(s, w)) {
+      const ui = s.uiPeace; s.uiPeace = false; w.goal = 'annex';
+      try { _ew(s, outcome); } finally { s.uiPeace = ui; }
+      finalVictory(s);
+      if (typeof document !== 'undefined') setTimeout(() => { if (S?.finalNews && $('modal').classList.contains('hidden')) openFinalCard(); }, 700);
+      return;
+    }
+    return _ew(s, outcome);
+  };
+}
+function openFinalCard() {
+  const F = S.finalNews; S.finalNews = null; if (!F) return;
+  openModal(`<div class="event extreme"><div class="ev-banner ev-good"><span class="ev-art">🏁</span><span class="ev-kind">최종 결전</span></div>
+    <h2>${esc(F.name)}이(가) 무너졌습니다</h2>
+    <p class="lead">맹주 ${cflag(F.leader)} ${esc(cname(F.leader))}이(가) 항복하자 ${F.n}개국이 한꺼번에 무너졌습니다.${F.joined ? ` 끝까지 중립을 지키던 ${F.joined}개국도 스스로 ${esc(nationName(S))}에 합류했습니다.` : ''}</p>
+    <p class="lead">이제 세계에 ${esc(nationName(S))}에 맞설 나라는 없습니다.</p>
+    <div class="modal-actions"><button class="btn primary" onclick="finalToEnding()">천하를 손에 넣다</button></div></div>`, { closable: false });
+  stampFx('통일', nationName(S), 'red');
+}
+if (typeof afterQuarter === 'function') {
+  const _aq5 = afterQuarter;
+  afterQuarter = function (...a) {
+    const r = _aq5.apply(this, a);
+    if (S?.finalNews) { eventQueue.unshift(() => openFinalCard()); if ($('modal').classList.contains('hidden')) nextEvent(); }
+    return r;
+  };
+}
+function finalToEnding() {
+  closeModal();
+  if (typeof VICTORIES === 'undefined') return;
+  const V = vicState(S), v = VICTORIES.find(x => x.id === 'conquest');
+  if (!v || V.won.some(w => w.id === 'conquest') || !v.done(S)) return;
+  const sc = typeof finalScore === 'function' ? finalScore(S) : null;
+  V.won.push({ id: 'conquest', turn: S.turn, grade: sc?.grade }); V.pending = 'conquest';
+  addLog(S, 'good', `🏆 엔딩 달성: ${v.icon} ${v.name} — ${v.title}`);
+  setTimeout(() => openVictoryCard(), 400);
 }
